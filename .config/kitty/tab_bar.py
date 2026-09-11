@@ -1,8 +1,10 @@
 # pyright: reportMissingImports=false
+import re
+import subprocess
 from datetime import datetime
+
 from kitty.boss import get_boss
 from kitty.fast_data_types import Screen, add_timer, get_options
-from kitty.utils import color_as_int
 from kitty.tab_bar import (
     DrawData,
     ExtraData,
@@ -12,13 +14,19 @@ from kitty.tab_bar import (
     draw_attributed_string,
     draw_title,
 )
+from kitty.utils import color_as_int
+
+
+def _color(c, fallback: int) -> int:
+    return as_rgb(color_as_int(c) if c is not None else fallback)
+
 
 opts = get_options()
-icon_fg = as_rgb(color_as_int(opts.color16))
-icon_bg = as_rgb(color_as_int(opts.color8))
-bat_text_color = as_rgb(color_as_int(opts.color15))
-clock_color = as_rgb(color_as_int(opts.color15))
-date_color = as_rgb(color_as_int(opts.color8))
+icon_fg = _color(opts.color7, 0xFFFFFF)
+icon_bg = _color(opts.color8, 0x000000)
+bat_text_color = _color(opts.color15, 0xFFFFFF)
+clock_color = _color(opts.color15, 0xFFFFFF)
+date_color = _color(opts.color8, 0x808080)
 SEPARATOR_SYMBOL, SOFT_SEPARATOR_SYMBOL = ("", "")
 RIGHT_MARGIN = 1
 REFRESH_TIME = 1
@@ -39,14 +47,14 @@ PLUGGED_ICONS = {
     1: "",
 }
 UNPLUGGED_COLORS = {
-    15: as_rgb(color_as_int(opts.color1)),
-    16: as_rgb(color_as_int(opts.color15)),
+    15: _color(opts.color1, 0xEA6962),
+    16: _color(opts.color15, 0xFFFFFF),
 }
 PLUGGED_COLORS = {
-    15: as_rgb(color_as_int(opts.color1)),
-    16: as_rgb(color_as_int(opts.color6)),
-    99: as_rgb(color_as_int(opts.color6)),
-    100: as_rgb(color_as_int(opts.color2)),
+    15: _color(opts.color1, 0xEA6962),
+    16: _color(opts.color6, 0x89B482),
+    99: _color(opts.color6, 0x89B482),
+    100: _color(opts.color2, 0xA9B665),
 }
 
 
@@ -127,72 +135,38 @@ def _redraw_tab_bar(_):
         tm.mark_tab_bar_dirty()
 
 
-# def get_battery_cells() -> list:
-#     try:
-#         # with open("/sys/class/power_supply/BAT0/status", "r") as f:
-#         #     status = f.read()
-#         # with open("/sys/class/power_supply/BAT0/capacity", "r") as f:
-#         #     percent = int(f.read())
-#         import psutil
-#
-#         battery = psutil.sensors_battery()
-#         percent = battery.percent
-#         if not battery.power_plugged:
-#             # TODO: declare the lambda once and don't repeat the code
-#             icon_color = UNPLUGGED_COLORS[
-#                 min(UNPLUGGED_COLORS.keys(), key=lambda x: abs(x - percent))
-#             ]
-#             icon = UNPLUGGED_ICONS[
-#                 min(UNPLUGGED_ICONS.keys(), key=lambda x: abs(x - percent))
-#             ]
-#         else:
-#             icon_color = PLUGGED_COLORS[
-#                 min(PLUGGED_COLORS.keys(), key=lambda x: abs(x - percent))
-#             ]
-#             icon = PLUGGED_ICONS[
-#                 min(PLUGGED_ICONS.keys(), key=lambda x: abs(x - percent))
-#             ]
-#         percent_cell = (bat_text_color, str(percent) + "% ")
-#         icon_cell = (icon_color, icon)
-#         return [percent_cell, icon_cell]
-#         return [percent_cell]
-#     except FileNotFoundError:
-#         return []
-
-
 def get_battery_cells() -> list:
     try:
-        with open("/sys/class/power_supply/BAT0/status", "r") as f:
-            status = f.read()
-        with open("/sys/class/power_supply/BAT0/capacity", "r") as f:
-            percent = int(f.read())
-        if status == "Discharging\n":
-            # TODO: declare the lambda once and don't repeat the code
-            icon_color = UNPLUGGED_COLORS[
-                min(UNPLUGGED_COLORS.keys(), key=lambda x: abs(x - percent))
-            ]
-            icon = UNPLUGGED_ICONS[
-                min(UNPLUGGED_ICONS.keys(), key=lambda x: abs(x - percent))
-            ]
-        elif status == "Not charging\n":
-            icon_color = UNPLUGGED_COLORS[
-                min(UNPLUGGED_COLORS.keys(), key=lambda x: abs(x - percent))
-            ]
-            icon = PLUGGED_ICONS[
-                min(PLUGGED_ICONS.keys(), key=lambda x: abs(x - percent))
-            ]
-        else:
-            icon_color = PLUGGED_COLORS[
-                min(PLUGGED_COLORS.keys(), key=lambda x: abs(x - percent))
-            ]
-            icon = PLUGGED_ICONS[
-                min(PLUGGED_ICONS.keys(), key=lambda x: abs(x - percent))
-            ]
-        percent_cell = (bat_text_color, str(percent) + "% ")
-        icon_cell = (icon_color, icon)
-        return [percent_cell, icon_cell]
-    except FileNotFoundError:
+        out = subprocess.run(
+            ["/usr/bin/pmset", "-g", "batt"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        ).stdout
+    except Exception:
         return []
+    match = re.search(r"(\d+)%", out)
+    if match is None:
+        return []
+    percent = int(match.group(1))
+    charging = bool(re.search(r"charging|charged|finishing charge|AC attached", out, re.I))
+    if charging:
+        icon_color = PLUGGED_COLORS[
+            min(PLUGGED_COLORS.keys(), key=lambda x: abs(x - percent))
+        ]
+        icon = PLUGGED_ICONS[
+            min(PLUGGED_ICONS.keys(), key=lambda x: abs(x - percent))
+        ]
+    else:
+        icon_color = UNPLUGGED_COLORS[
+            min(UNPLUGGED_COLORS.keys(), key=lambda x: abs(x - percent))
+        ]
+        icon = UNPLUGGED_ICONS[
+            min(UNPLUGGED_ICONS.keys(), key=lambda x: abs(x - percent))
+        ]
+    percent_cell = (bat_text_color, str(percent) + "% ")
+    icon_cell = (icon_color, icon)
+    return [percent_cell, icon_cell]
 
 
 timer_id = None

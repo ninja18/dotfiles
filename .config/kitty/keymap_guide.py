@@ -5,12 +5,11 @@ sequences).
 
 import re
 from collections import defaultdict
-from typing import Union, Final
+from typing import Final, Union
 
 from kittens.tui.handler import result_handler
 from kitty import fast_data_types
 from kitty.boss import Boss
-from kitty.options.utils import KeyMap, SequenceMap
 from kitty.tab_bar import Formatter as fmt
 from kitty.types import Shortcut, mod_to_names
 
@@ -35,23 +34,25 @@ def main(args: list[str]) -> Union[str, None]:
 def handle_result(args: list[str], answer: str, target_window_id: int, boss: Boss):
     opts = fast_data_types.get_options()
 
-    # set up keymaps (single keystrokes)
-    keymap: KeyMap = boss.keymap  # same as `opts.keymap`, except with global keymaps removed
-    keymap: dict[Shortcut, str] = {Shortcut((key,)): action for key, action in keymap.items()}
-    # set up key sequences (combinations of keystrokes, separated by '>')
-    seq_keymap: SequenceMap = opts.sequence_map
-    seq_keymap: dict[Shortcut, str] = {
-        Shortcut((key, *subseq_keys)): action
-        for key, subseq in seq_keymap.items()
-        for subseq_keys, action in subseq.items()
-    }
-    keymap.update(seq_keymap)
+    # In kitty >= 0.44 the keymap lives on boss.mappings and sequence mappings
+    # are represented as KeyDefinition entries with is_sequence=True.
+    keymap = boss.mappings.keyboard_modes[""].keymap
+    shortcuts: list[tuple[Shortcut, str]] = []
+    for trigger, definitions in keymap.items():
+        for definition in definitions:
+            if not definition.definition:
+                continue
+            if getattr(definition, "is_sequence", False):
+                shortcut = Shortcut((trigger, *definition.rest))
+            else:
+                shortcut = Shortcut((trigger,))
+            shortcuts.append((shortcut, definition.definition))
 
     # categorize shortcuts
     # because each action can have multiple shortcuts associated with it, we also attempt to
     # group shortcuts with the same actions together.
     output_categorized: dict[str, ActionMap] = defaultdict(lambda: defaultdict(list))
-    for key, action in keymap.items():
+    for key, action in shortcuts:
         key_repr: ShortcutRepr = key.human_repr(kitty_mod=opts.kitty_mod)
         key_repr = f"{key_repr:<15} {fmt.fg.red}→{fmt.fg.default} {action}"
 
