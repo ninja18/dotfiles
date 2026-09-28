@@ -4,7 +4,15 @@ local lsp_ui = require("lsp.on_attach")
 
 vim.lsp.config("*", {
 	capabilities = lsp_ui.capabilities,
-	on_attach = lsp_ui.on_attach,
+})
+
+vim.api.nvim_create_autocmd("LspAttach", {
+	callback = function(args)
+		local client = vim.lsp.get_client_by_id(args.data.client_id)
+		if client then
+			lsp_ui.on_attach(client, args.buf)
+		end
+	end,
 })
 
 vim.lsp.config("basedpyright", {
