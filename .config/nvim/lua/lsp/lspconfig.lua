@@ -42,6 +42,24 @@ vim.lsp.config("clangd", {
 	cmd = { "clangd", "--background-index", "--clang-tidy" },
 })
 
+vim.lsp.config("jdtls", {
+	root_dir = function(bufnr, on_dir)
+		local root = vim.fs.root(bufnr, {
+			"mvnw",
+			"gradlew",
+			"settings.gradle",
+			"settings.gradle.kts",
+			".git",
+		}) or vim.fs.root(bufnr, {
+			"build.xml",
+			"pom.xml",
+			"build.gradle",
+			"build.gradle.kts",
+		})
+		on_dir(root or vim.fn.fnamemodify(vim.api.nvim_buf_get_name(bufnr), ":h"))
+	end,
+})
+
 vim.lsp.enable({
 	"basedpyright",
 	"bashls",
@@ -49,6 +67,7 @@ vim.lsp.enable({
 	"tailwindcss",
 	"cssls",
 	"clangd",
+	"jdtls",
 	"lua_ls",
 	"neocmake",
 	"texlab",
